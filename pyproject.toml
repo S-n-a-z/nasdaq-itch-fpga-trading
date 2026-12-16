@@ -9,6 +9,9 @@ description = "Reference Python implementation for Nasdaq TotalView-ITCH replay 
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+ml = ["scikit-learn>=1.7,<2", "matplotlib>=3.8,<4"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

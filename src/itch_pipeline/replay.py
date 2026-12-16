@@ -7,8 +7,9 @@ import csv
 import gzip
 import sys
 from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
-from typing import BinaryIO, Iterator
+from typing import BinaryIO, Iterator, TextIO
 
 from .order_book import LimitOrderBook
 from .parser import iter_length_prefixed
@@ -44,10 +45,13 @@ def _args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
-    args = _args()
-    book = LimitOrderBook(args.symbol, strict=not args.lenient)
-    writer = csv.writer(sys.stdout, lineterminator="\n")
+def replay_to_csv(
+    path: Path, output: TextIO, *, symbol: str, strict: bool = True,
+    limit: int | None = None, end_ns: int | None = None,
+) -> None:
+    """Replay from the session start and write every change at the top of book."""
+    book = LimitOrderBook(symbol, strict=strict)
+    writer = csv.writer(output, lineterminator="\n")
     writer.writerow(
         [
             "timestamp_ns",
@@ -62,9 +66,11 @@ def main() -> int:
     )
 
     previous = book.snapshot()
-    with _open_input(args.path) as stream:
-        for index, message in enumerate(iter_length_prefixed(stream), start=1):
-            if args.limit is not None and index > args.limit:
+    with _open_input(path) as stream:
+        messages = iter_length_prefixed(stream)
+        for message in islice(messages, max(0, limit) if limit is not None else None):
+            header = getattr(message, "header", None)
+            if end_ns is not None and header is not None and header.timestamp >= end_ns:
                 break
             if not book.apply(message):
                 continue
@@ -94,6 +100,13 @@ def main() -> int:
                 ]
             )
             previous = current
+
+
+def main() -> int:
+    args = _args()
+    replay_to_csv(
+        args.path, sys.stdout, symbol=args.symbol, strict=not args.lenient, limit=args.limit
+    )
     return 0
 
 
